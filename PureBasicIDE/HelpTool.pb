@@ -100,6 +100,14 @@ Module HelpTool
       #ChipFontSize  = 8
   CompilerEndSelect
 
+  CompilerIf #PB_Compiler_OS = #PB_OS_Windows ; standalone: Open and Run buttons of the examples
+    #IdeExecutable$      = "PureBasic.exe"
+    #CompilerExecutable$ = "Compilers\pbcompiler.exe"
+  CompilerElse ; lowercase: the Linux install
+    #IdeExecutable$      = "compilers/purebasic"
+    #CompilerExecutable$ = "compilers/pbcompiler"
+  CompilerEndIf
+
   Structure HelpPage
     Title$
     Name$            ; lowercase: function name, 'lib_' + library file name, or file name
@@ -2165,7 +2173,7 @@ Module HelpTool
   EndProcedure
 
 
-  Procedure.s FindExampleFile(Name$) ; IDE: path of the real example file (so the relative paths to its data are working)
+  Procedure.s FindExampleFile(Name$) ; path of the real example file (so the relative paths to its data are working)
     Protected Path$, i
 
     For i = 1 To 2
@@ -2212,9 +2220,7 @@ Module HelpTool
     Protected File$, Code$, From$, *Page.HelpPage
 
     If FindPage(PageName$) = 0
-      CompilerIf Not #Standalone
-        File$ = FindExampleFile(Name$)
-      CompilerEndIf
+      File$ = FindExampleFile(Name$)
       If File$ <> ""
         Code$ = ReadTextFile(File$, #False)
       Else
@@ -2301,9 +2307,7 @@ Module HelpTool
         ProcedureReturn
 
       Case "f" ; example file
-        CompilerIf Not #Standalone
-          File$ = FindExampleFile(Value$)
-        CompilerEndIf
+        File$ = FindExampleFile(Value$)
         If File$ = ""
           Code$ = ReadHelpFile("Examples/Sources/" + Value$, #False)
           If Code$ = ""
@@ -2331,14 +2335,17 @@ Module HelpTool
     EndIf
 
     CompilerIf #Standalone
+      If Code$ = "" And File$ <> ""
+        Code$ = ReadTextFile(File$, #False)
+      EndIf
       If Code$ <> ""
         File$ = GetTemporaryDirectory() + FileName$
         WriteTextFile(File$, Code$)
         Select Mid(Type$, 2, 1)
           Case "o"
-            RunProgram(#PB_Compiler_Home + "PureBasic", #DQUOTE$ + File$ + #DQUOTE$, GetTemporaryDirectory(), #PB_Program_Hide)
+            RunProgram(#PB_Compiler_Home + #IdeExecutable$, #DQUOTE$ + File$ + #DQUOTE$, GetTemporaryDirectory(), #PB_Program_Hide)
           Case "r"
-            RunProgram(#DQUOTE$ + #PB_Compiler_Home + "Compilers\pbcompiler" + #DQUOTE$, #DQUOTE$ + File$ + #DQUOTE$, GetTemporaryDirectory(), #PB_Program_Hide)
+            RunProgram(#PB_Compiler_Home + #CompilerExecutable$, #DQUOTE$ + File$ + #DQUOTE$, GetTemporaryDirectory(), #PB_Program_Hide)
         EndSelect
       EndIf
 
@@ -2608,7 +2615,7 @@ Module HelpTool
 
   ; (Re)creates the chips: one per library, plus Reference (pages outside a library) and All.
   Procedure ChipsBuild()
-    Protected Dummy, LibName$, Selected
+    Protected Dummy, LibName$, Selected, Image, PadX, PadY
     NewMap LibraryOfFile$()
     NewMap LibraryNames()
     NewMap PreviousSelection()
@@ -2678,20 +2685,30 @@ Module HelpTool
     Next
 
     OpenGadgetList(GadgetChips)
-    ; chip size = required size of a button with the small font
+    ; chip size = text size with the small font + the padding of a button, measured with the default font (on Linux, the required size
+    ; of a button doesn't follow its font before it is shown)
     If ChipFont = 0
       ChipFontSize = ZoomedSize(#ChipFontSize)
       ChipFont = LoadFont(#PB_Any, #ChipFontName$, ChipFontSize)
     EndIf
     Dummy = ButtonGadget(#PB_Any, 0, 0, 0, 0, "Abc")
-    If ChipFont
-      SetGadgetFont(Dummy, FontID(ChipFont))
+    Image = CreateImage(#PB_Any, 1, 1)
+    If Image And StartDrawing(ImageOutput(Image))
+      DrawingFont(GetGadgetFont(#PB_Default))
+      PadX = GadgetWidth(Dummy, #PB_Gadget_RequiredSize) - DesktopUnscaledX(TextWidth("Abc"))
+      PadY = GadgetHeight(Dummy, #PB_Gadget_RequiredSize) - DesktopUnscaledY(TextHeight("Abc"))
+      If ChipFont
+        DrawingFont(FontID(ChipFont))
+      EndIf
+      ChipHeight = DesktopUnscaledY(TextHeight("Abc")) + PadY
+      ForEach Chips()
+        Chips()\Width = DesktopUnscaledX(TextWidth(Chips()\Caption$)) + PadX
+      Next
+      StopDrawing()
     EndIf
-    ChipHeight = GadgetHeight(Dummy, #PB_Gadget_RequiredSize)
-    ForEach Chips()
-      SetGadgetText(Dummy, Chips()\Caption$)
-      Chips()\Width = GadgetWidth(Dummy, #PB_Gadget_RequiredSize)
-    Next
+    If Image
+      FreeImage(Image)
+    EndIf
     FreeGadget(Dummy)
     If ChipsScrollbarWidth = 0 ; required width of a vertical scrollbar (logical units), measured here: a gadget list must be open
       Dummy = ScrollBarGadget(#PB_Any, -10, 0, 0, 100, 0, 1, 1, #PB_ScrollBar_Vertical)
@@ -3195,6 +3212,7 @@ Module HelpTool
     EndIf
     OpenSource(HelpSource$)
     UserLibPath$ = #PB_Compiler_Home + "purelibraries/userlibraries/" ; lowercase: the Linux install
+    ExamplesPath$ = #PB_Compiler_Home + "examples/"                   ; the examples are not in Help.zip
 
     CreateUserInterface()
     HostWindow = StandaloneWindow
