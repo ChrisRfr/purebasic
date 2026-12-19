@@ -56,6 +56,8 @@ DeclareModule HelpTool
   Declare.f GetZoom()       ; page zoom: saved in the preferences ([HelpTool] group)
   Declare SetChipsHeight(Value) ; height of the search filters: restored from the preferences
   Declare GetChipsHeight()      ; height of the search filters: saved in the preferences ([HelpTool] group)
+  Declare SetIndexWidth(Value)  ; width of the index (contents and search): restored from the preferences
+  Declare GetIndexWidth()       ; width of the index (contents and search): saved in the preferences ([HelpTool] group)
   Declare SetFavorites(Names$)  ; favorite pages: restored from the preferences
   Declare.s GetFavorites()      ; favorite pages: saved in the preferences ([HelpTool] group)
   Declare ResetZoom()       ; back to 100% if the page has the focus (returns #True), see #MENU_ZoomDefault
@@ -186,7 +188,7 @@ Module HelpTool
   Global NewList Chips.ChipInfo()
   Global ImageBack, ImageForward, ImageHome, ImageFavorite, ImageEdit, ImageContents, ImageBranch, ImageLeaf
   Global LoadCodeIcon$ = "&#128194;", RunCodeIcon$ = "&#9654;", CopyCodeIcon$ = "&#128203;" ; example buttons (replaced by the IDE icons)
-  Global ContentsVisible, SplitterPosition, SplitterBarWidth = -1 ; IDE: contents tree displayed, splitter position, width of its bar (-1: not measured yet)
+  Global ContentsVisible, SplitterPosition, SplitterBarWidth = -1 ; contents tree displayed (IDE), splitter position (index width), width of its bar (IDE, -1: not measured yet)
   Global StandaloneWindow, StandaloneX, StandaloneY, StandaloneWidth, StandaloneHeight
 
   ; Translations (see InitLanguage())
@@ -2807,7 +2809,7 @@ Module HelpTool
     CompilerIf #Standalone
       Xml$ = "<window id='#PB_Any' name='help' text='PureBasic' minwidth='500' minheight='400' flags='#PB_Window_ScreenCentered | #PB_Window_SystemMenu | #PB_Window_SizeGadget'>" +
              "  <hbox>" +
-             "    <splitter name='splitter' flags='#PB_Splitter_Vertical' firstmin='20' secondmin='auto'>" +
+             "    <splitter name='splitter' flags='#PB_Splitter_Vertical | #PB_Splitter_FirstFixed' firstmin='20' secondmin='auto'>" +
              "      <panel name='panel' maxwidth='150'>" +
              Tabs$ +
              "        </panel>" +
@@ -2844,7 +2846,7 @@ Module HelpTool
              "      <buttonimage name='favorite' width='" + ButtonSize + "' height='" + ButtonSize + "' flags='#PB_Button_Toggle' />" +
              "      <buttonimage name='edit' width='" + ButtonSize + "' height='" + ButtonSize + "' />" +
              "      </hbox>" +
-             "    <splitter name='splitter' flags='#PB_Splitter_Vertical' firstmin='0' secondmin='auto'>" +
+             "    <splitter name='splitter' flags='#PB_Splitter_Vertical | #PB_Splitter_FirstFixed' firstmin='0' secondmin='auto'>" +
              "      <panel name='panel' invisible='yes'>" +
              Tabs$ +
              "        </panel>" +
@@ -2941,12 +2943,15 @@ Module HelpTool
 
     GadgetSplitter = DialogGadget(Dialog, "splitter")
     CompilerIf #Standalone
-      SetGadgetState(GadgetSplitter, 150)
       If IsArchive ; the archive has only one language
         HideGadget(GadgetLanguage, #True)
         HideGadget(GadgetOS, #True)
       EndIf
       ResizeWindow(StandaloneWindow, StandaloneX, StandaloneY, StandaloneWidth, StandaloneHeight)
+      If SplitterPosition <= 0
+        SplitterPosition = 150
+      EndIf
+      SetGadgetState(GadgetSplitter, SplitterPosition) ; after the resize of the window
     CompilerElse
       SetGadgetState(GadgetSplitter, 0) ; contents hidden by default
     CompilerEndIf
@@ -2977,6 +2982,21 @@ Module HelpTool
         EditFileCallback(File$, CountString(Left(Text$, *CurrentPage\Position), #LF$) + 1)
       EndIf
     CompilerEndIf
+  EndProcedure
+
+
+  Procedure SetIndexWidth(Value)
+    If Value > 0
+      SplitterPosition = Value ; applied when the dialog (standalone) or the contents (IDE) are displayed
+    EndIf
+  EndProcedure
+
+
+  Procedure GetIndexWidth()
+    If IsGadget(GadgetSplitter) And GetGadgetState(GadgetSplitter) > 0 And (ContentsVisible Or #Standalone) ; else the contents are hidden (IDE)
+      SplitterPosition = GetGadgetState(GadgetSplitter)
+    EndIf
+    ProcedureReturn SplitterPosition
   EndProcedure
 
 
@@ -3177,6 +3197,7 @@ Module HelpTool
         PreferenceGroup("HelpTool")
         WritePreferenceFloat("Zoom", Zoom)
         WritePreferenceLong("ChipsHeight", ChipsAreaHeight)
+        WritePreferenceLong("IndexWidth", GetIndexWidth())
         WritePreferenceString("Favorites", GetFavorites())
         ClosePreferences()
       EndIf
@@ -3190,6 +3211,7 @@ Module HelpTool
       PreferenceGroup("HelpTool")
       SetZoom(ReadPreferenceFloat("Zoom", 1.0))
       SetChipsHeight(ReadPreferenceLong("ChipsHeight", 0))
+      SetIndexWidth(ReadPreferenceLong("IndexWidth", 0))
       SetFavorites(ReadPreferenceString("Favorites", ""))
       ClosePreferences()
     EndIf
@@ -3344,6 +3366,7 @@ Module HelpTool
 
 
   Procedure Destroy()
+    GetIndexWidth() ; keeps the splitter position for the preferences
     UnbindEvent(#EVENTTYPE_JsMessage, @ProcessJsMessages(), HostWindow)
     ClearList(JsMessages$())
     WaitingFirstPage = #False
@@ -4059,6 +4082,7 @@ CompilerElse
     HelpTool::SetZoom(ReadPreferenceFloat("Zoom", 1.0))
     HelpTool::SetFavorites(ReadPreferenceString("Favorites", ""))
     HelpTool::SetChipsHeight(ReadPreferenceLong("ChipsHeight", 0))
+    HelpTool::SetIndexWidth(ReadPreferenceLong("IndexWidth", 0))
     HelpToolLanguage$ = ReadPreferenceString("HelpLanguage", "")
 
   EndProcedure
@@ -4072,6 +4096,7 @@ CompilerElse
     WritePreferenceFloat("Zoom", HelpTool::GetZoom())
     WritePreferenceString("Favorites", HelpTool::GetFavorites())
     WritePreferenceLong("ChipsHeight", HelpTool::GetChipsHeight())
+    WritePreferenceLong("IndexWidth", HelpTool::GetIndexWidth())
     WritePreferenceString("HelpLanguage", HelpToolLanguage$)
 
   EndProcedure
